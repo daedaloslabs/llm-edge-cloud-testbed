@@ -5,7 +5,8 @@
 #
 # For each quantization: client/.env with MODEL and QUANTIZATION set accordingly -> (switch the server
 # to that model) -> wait until it is served -> 10 min warm-up -> run.py, with no pause in between.
-# Stops at the first failure; continue that campaign with run.py --resume <folder>.
+# Stops at the first failure. To continue a crashed campaign with the warm-up first:
+#   RESUME=<folder> bash client/campaign.sh INT8
 #
 # Cloud: put SERVER_SSH=root@<cloud-ip> in client/.env and the server is switched over ssh (MODEL in
 # cloud/.env, vLLM restarted in tmux session "serve"). The power logger keeps running throughout.
@@ -49,6 +50,6 @@ for quant in "$@"; do
         --reps 100 --requests 400 --warmup 1 --cooldown 1 --out "results/warmup-$SERVER_TYPE-$QUANTIZATION" >/dev/null 2>&1
 
     echo "== $(date +%T) campaign $quant"
-    python3 client/run.py --env "$envFile" || { echo "run.py failed on $quant"; exit 1; }
+    python3 client/run.py --env "$envFile" ${RESUME:+--resume "$RESUME"} || { echo "run.py failed on $quant"; exit 1; }
 done
 echo "== $(date +%T) all campaigns done"

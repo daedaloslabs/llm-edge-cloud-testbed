@@ -98,6 +98,12 @@ Everything else (server address, key, grid, `REPS`) comes from `client/.env` unc
 stops at the first failure; continue that campaign with `run.py --resume <folder>` and, if needed,
 run `campaign.sh` again for the remaining quantization.
 
+To continue a crashed campaign with the same 10 min warm-up first (one quantization only):
+
+```bash
+RESUME=edge-INT8-fixed-20261128-0407 bash client/campaign.sh INT8
+```
+
 Edge: the server runs on the edge node and is not switched over SSH, so leave `SERVER_SSH` out and
 start the edge server with the right `MODEL` before (or right after) launching `campaign.sh`.
 
