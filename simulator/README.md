@@ -22,7 +22,8 @@ PUE=<provider value> .venv/bin/python simulator/main.py --requireMeasurements
 | `ALPHA_NODE` | non-GPU share of node power where no wall measurement exists (default 0.4) |
 | `EDGE_WALL_RATIO` | override the measured wall-to-GPU ratio of the edge (normally empty) |
 | `EDGE_GPUS`, `CLOUD_GPUS` | GPUs per site, each a copy of the measured node with its measured slot count (default 4, 8) |
-| `POOL_POLICY` | `pack` (default): a request joins the busiest GPU with a free slot; `balance`: the least busy GPU |
+| `POOL_POLICY` | `pack` (default): a request joins the busiest GPU with a free slot that still meets the latency limits (else the least busy); `balance`: the least busy GPU |
+| `DECISION_ENERGY` | `marginal` (default): policies minimise the energy a request adds to its GPU; `share`: its fair share of idle power, as reported |
 
 Without `MEASUREMENTS` the simulator uses a temporary compute model, for development only;
 `--requireMeasurements` refuses to run in that case.
