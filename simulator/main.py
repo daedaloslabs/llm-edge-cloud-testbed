@@ -96,7 +96,6 @@ config = SimulationConfig()
 EDGE_GPUS = int(os.environ.get("EDGE_GPUS", 4))
 CLOUD_GPUS = int(os.environ.get("CLOUD_GPUS", 8))
 POOL_POLICY = os.environ.get("POOL_POLICY", "pack")  # or "balance"
-DECISION_ENERGY = os.environ.get("DECISION_ENERGY", "marginal")  # or "share"
 
 
 # Two macro, four micro and eight pico cells. The deployment is deterministic;
@@ -974,17 +973,7 @@ def evaluateCandidate(
         + compute["energyJoules"]
     )
 
-    # Placement is decided on the energy the request ADDS to its GPU, not on its fair share:
-    # joining a GPU that already serves activeCount requests costs (c+1)e(c+1) - c e(c), so
-    # consolidation is visible; an empty GPU pays its whole idle power. Reporting keeps the share.
-    # ponytail: e(c) and e(c+1) use the same request shape, durations at c and c+1 are not re-simulated.
-    decisionCompute = compute["energyJoules"]
-    if DECISION_ENERGY == "marginal" and activeCount > 0:
-        current = computeEstimate(serverType, request.inputTokens, outputTokens, activeCount, request.quantization)
-        decisionCompute = (activeCount + 1) * compute["energyJoules"] - activeCount * current["energyJoules"]
-
     return {
-        "decisionEnergyJ": float(totalEnergy - compute["energyJoules"] + decisionCompute),
         "baseStationId": int(baseStationId),
         "serverType": serverType,
         "slotIndex": int(slotIndex),
@@ -1052,21 +1041,21 @@ def selectDecision(request, baseStations, linkTable, radioState, computeState, p
     if feasible and policy == "weighted":
         # Energy and latency normalised by their best feasible value, so both are
         # dimensionless and >= 1; latencyWeight = 0 reproduces "proposed".
-        energyMin = min(item["decisionEnergyJ"] for item in feasible)
+        energyMin = min(item["totalEnergyJ"] for item in feasible)
         latencyMin = min(item["completionS"] for item in feasible)
         return min(
             feasible,
-            key=lambda item: item["decisionEnergyJ"] / energyMin
+            key=lambda item: item["totalEnergyJ"] / energyMin
             + config.latencyWeight * item["completionS"] / latencyMin,
         )
 
     if feasible:
-        return min(feasible, key=lambda item: item["decisionEnergyJ"])
+        return min(feasible, key=lambda item: item["totalEnergyJ"])
 
     def violationScore(item):
         ttftExcess = max(0.0, item["ttftS"] / config.ttftLimitS - 1.0)
         completionExcess = max(0.0, item["completionS"] / config.completionLimitS - 1.0)
-        return 1000.0 * (ttftExcess + completionExcess) + item["decisionEnergyJ"]
+        return 1000.0 * (ttftExcess + completionExcess) + item["totalEnergyJ"]
 
     return min(candidates, key=violationScore)
 
