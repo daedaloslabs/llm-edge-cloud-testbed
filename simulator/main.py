@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -91,6 +92,10 @@ class SimulationConfig:
 
 
 config = SimulationConfig()
+# Measured GPUs per site; sized so 2000 UEs load the pool without saturating the cloud.
+EDGE_GPUS = int(os.environ.get("EDGE_GPUS", 4))
+CLOUD_GPUS = int(os.environ.get("CLOUD_GPUS", 8))
+POOL_POLICY = os.environ.get("POOL_POLICY", "pack")  # or "balance"
 
 
 # Two macro, four micro and eight pico cells. The deployment is deterministic;
@@ -639,28 +644,37 @@ class RadioState:
 
 
 class ComputeState:
+    """Each site is a pool of identical measured GPUs (EDGE_GPUS, CLOUD_GPUS), each with
+    serverCapacity() slots. A request joins the busiest GPU that has a free slot (POOL_POLICY=pack), so the concurrency fed to the
+    compute model is the count on that one GPU, which is what the testbed measured."""
+
     def __init__(self):
         self.finishTimes = {
-            "edge": np.zeros(serverCapacity("edge"), dtype=float),
-            "cloud": np.zeros(serverCapacity("cloud"), dtype=float),
+            site: np.zeros((gpus, serverCapacity(site)), dtype=float)
+            for site, gpus in (("edge", EDGE_GPUS), ("cloud", CLOUD_GPUS))
         }
 
     def inspect(self, serverType, arrivalS):
         finish = self.finishTimes[serverType]
-        active = int(np.sum(finish > arrivalS))
-        free = np.where(finish <= arrivalS)[0]
+        activePerGpu = np.sum(finish > arrivalS, axis=1)
+        if POOL_POLICY == "balance" or not np.any(activePerGpu < finish.shape[1]):
+            gpu = int(np.argmin(activePerGpu))
+        else:  # pack: busiest GPU with a free slot, so the batch stays large and spare GPUs stay empty
+            gpu = int(np.argmax(np.where(activePerGpu < finish.shape[1], activePerGpu, -1)))
+        row = finish[gpu]
+        free = np.where(row <= arrivalS)[0]
 
         if len(free) > 0:
-            slotIndex = int(free[0])
+            slot = int(free[0])
             waitS = 0.0
         else:
-            slotIndex = int(np.argmin(finish))
-            waitS = max(0.0, float(finish[slotIndex] - arrivalS))
+            slot = int(np.argmin(row))
+            waitS = max(0.0, float(row[slot] - arrivalS))
 
-        return active, waitS, slotIndex
+        return int(activePerGpu[gpu]), waitS, gpu * row.size + slot
 
     def commit(self, serverType, slotIndex, startS, serviceS):
-        self.finishTimes[serverType][int(slotIndex)] = float(startS + serviceS)
+        self.finishTimes[serverType].flat[int(slotIndex)] = float(startS + serviceS)
 
 
 # -----------------------------------------------------------------------------
